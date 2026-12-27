@@ -1,0 +1,27 @@
+[package]
+name = "yttrium-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Dual OpenAI and Anthropic loopback API gateway with Windows DPAPI key protection and headless SSE telemetry server."
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tracing.workspace = true
+yttrium-hw.workspace = true
+yttrium-telemetry.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
