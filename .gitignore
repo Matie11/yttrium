@@ -1,0 +1,43 @@
+# Build artifacts & caches
+target/
+backups/
+engine/src/
+engine/build/
+engine/polystrata/
+engine/polystrata-bin/
+engine/polystrata-cache/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+node_modules/
+.ruff_cache/
+__pycache__/
+*.pyc
+*.pdb
+*.obj
+*.exp
+*.ilk
+
+# Binaries & model weights
+*.gguf
+*.strata
+*.safetensors
+*.bin
+*.exe
+*.dll
+*.lib
+
+# Local runtime data & secrets
+local/
+START-WEBUI.bat
+profiles/**/*.log
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+**/api_keys.json
+**/local-endpoints.json
+**/local-endpoints.tmp
+**/yttrium-endpoints.json
+**/yttrium-endpoints.tmp

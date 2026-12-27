@@ -1,0 +1,16 @@
+[package]
+name = "yttrium-planner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Deterministic PolyStrata (strata-poly) VRAM, WDDM, exact KV Block Cache, lossless drafting, and expert-cache execution planner."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+yttrium-gguf.workspace = true
+yttrium-hw.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "yttrium-hw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Hardware probing for Yttrium: NVML GPU info, CPU topology, PCIe link, and memory snapshot."
+
+[dependencies]
+nvml-wrapper.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
