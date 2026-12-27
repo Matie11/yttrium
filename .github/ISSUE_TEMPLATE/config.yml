@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/Matie11/yttrium/discussions
+    about: Ask questions, share hardware benchmarks, and discuss new PolyStrata models or client setups.
