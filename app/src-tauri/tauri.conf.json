@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Yttrium",
+  "version": "0.2.0",
+  "identifier": "dev.yttrium.deck",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Yttrium — PolyStrata Telemetry Deck",
+        "width": 1380,
+        "height": 880,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "center": true,
+        "backgroundColor": "#030206"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:7860 http://localhost:7860; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "shortDescription": "PolyStrata MoE LLM control plane, API gateway, and telemetry UI",
+    "longDescription": "Native Rust control plane, dual OpenAI/Anthropic gateway, PolyStrata Model Hub, and 5 Hz telemetry UI for running Mixture-of-Experts GGUF models on consumer NVIDIA GPUs.",
+    "copyright": "Copyright (c) 2026 vDante",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}
