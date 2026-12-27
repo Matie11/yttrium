@@ -1,0 +1,29 @@
+# Yttrium PolyStrata Example Profile — Consumer 8 GB NVIDIA GPU (32 GiB RAM)
+#
+# Model-agnostic template: set `gguf_path` to any PolyStrata-compatible MoE GGUF
+# (or leave it empty and select/download a model directly inside the Yttrium Deck UI).
+#
+# High-fidelity exact-routing configuration:
+#   - Adaptive exact KV cache (`kv_mode = "auto"` selects Q8_0 Block Cache on Qwen4 >22.5K ctx,
+#     INT8 on Gemma 4 MoE, FP8 on Inkling 2 SM80+, Q8_0 where supported, FP16 elsewhere)
+#   - 100% native GGUF weights and 100% exact MoE expert routing (zero requantization or skipping)
+#   - Lossless embedded MTP speculative drafting (`--draft-head-q4` + `--leviathan`, F32 rollback snapshots)
+
+id = "rtx-8gb-quality"
+name = "8 GB GPU Quality-First Template"
+gguf_path = ""
+context_size = 32768
+kv_mode = "auto"
+drafting = "auto"
+draft_head_q4 = true
+vram_pool = true
+vram_reserve_mib = 550
+ple_mode = "auto"
+ram_experts_mib = -1
+lock_experts = false
+stage_ring = true
+stage_next = true
+radix_prefix = false
+parallel = 1
+reasoning_effort = "off"
+mmproj_cpu_only = true

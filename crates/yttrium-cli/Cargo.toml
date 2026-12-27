@@ -1,0 +1,30 @@
+[package]
+name = "yttrium-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Headless CLI for the Yttrium MoE inference engine."
+
+[[bin]]
+name = "yttrium"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+yttrium-bench.workspace = true
+yttrium-gateway.workspace = true
+yttrium-gguf.workspace = true
+yttrium-hub.workspace = true
+yttrium-hw.workspace = true
+yttrium-planner.workspace = true
+yttrium-supervisor.workspace = true
+yttrium-telemetry.workspace = true
