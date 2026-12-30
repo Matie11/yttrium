@@ -76,7 +76,7 @@ export function TopHorizon({
               onClick={onCheckAppUpdate}
             >
               <RefreshCw size={11} />
-              <span>{checkingAppUpdate ? "Checking..." : "Update"}</span>
+              <span>{checkingAppUpdate ? "Checking..." : "Check for Updates"}</span>
             </button>
           ))}
 

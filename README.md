@@ -55,7 +55,7 @@ Running 35B+ MoE models on 8 GB VRAM GPUs usually forces either heavy quality tr
    ```powershell
    Get-FileHash .\Yttrium_<version>_x64-setup.exe -Algorithm SHA256
    ```
-3. Run the per-user installer (no administrator rights required) and launch **Yttrium**. Later updates can be checked and applied from the **Update** button in the top bar (verified automatically against `SHA256SUMS.txt`).
+3. Run the per-user installer (no administrator rights required) and launch **Yttrium**. Later updates can be checked and applied from the **Check for Updates** button in the top bar (verified automatically against `SHA256SUMS.txt`).
 4. Click **Install PolyStrata Runtime** once inside the app to download pinned PolyStrata `v0.2.20-poly.19`, portable Python 3.12 (PSF-2.0), and official NVIDIA CUDA 13 runtime wheels from PyPI (governed by the NVIDIA CUDA Toolkit EULA).
 5. Download or browse to any PolyStrata-compatible `.gguf` model in **Model Hub** / **Engine Tuning** and launch.
 

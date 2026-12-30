@@ -142,12 +142,19 @@ export function App() {
     setAppUpdateError(null);
     setAppUpdateNotice(null);
     try {
-      const status = await invokeCheckAppUpdate();
+      const [status, rt] = await Promise.all([
+        invokeCheckAppUpdate(),
+        invokeCheckRuntimeStatus(),
+      ]);
+      if (rt) setRuntimeStatus(rt);
       if (status) {
         setAppUpdate(status);
         setAppUpdateDismissed(false);
         if (!status.update_available) {
-          setAppUpdateNotice(`Yttrium v${status.current_version} is up to date.`);
+          const msg = rt?.update_available
+            ? `Yttrium v${status.current_version} is up to date · PolyStrata ${rt.polystrata_version} update available below.`
+            : `Yttrium v${status.current_version} is up to date · PolyStrata ${rt?.polystrata_version ?? "runtime"} ready.`;
+          setAppUpdateNotice(msg);
           window.setTimeout(() => setAppUpdateNotice(null), 5000);
         }
       }
