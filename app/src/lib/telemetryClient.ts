@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppPathsInfo,
+  AppUpdateProgress,
+  AppUpdateStatus,
   DownloadResult,
   EngineLaunchInfo,
   EndpointKeys,
@@ -91,6 +93,24 @@ export async function listenRuntimeSetupProgress(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return await listen<RuntimeInstallProgress>("runtime-setup-progress", (ev) => {
+    handler(ev.payload);
+  });
+}
+
+export async function invokeCheckAppUpdate(): Promise<AppUpdateStatus | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<AppUpdateStatus>("check_app_update");
+}
+
+export async function invokeInstallAppUpdate(): Promise<string> {
+  return await invoke<string>("install_app_update");
+}
+
+export async function listenAppUpdateProgress(
+  handler: (event: AppUpdateProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return await listen<AppUpdateProgress>("app-update-progress", (ev) => {
     handler(ev.payload);
   });
 }
@@ -208,7 +228,7 @@ export async function invokeHfSearchModels(
   const raw = (await resp.json()) as Array<Record<string, unknown>>;
   const excludeRegex = /(dflash|dblaze|dspark|control[-_]?vector|lora|deepseek[-_]?v4[._]1|deepseek41)/i;
   const polyRegex =
-    /(qwen[-_]?4|qwen3[._-]6|qwen3\.5.*(?:35b|a3b|moe)|qwen3[-_]?next|gemma[-_]?4.*(?:26b|a4b|moe)|lfm2\.5[-_]?24b|inkling[-_]?2|ornith|tiel[-_]?coder|occamy|groot[-_]?19b|flint[-_.]?40b|clover[-_]?35b|kolibri[-_]?1|laguna[-_]?s|glm[-_]?5\.3|deepseek[-_]?v4)/i;
+    /(qwen[-_]?4|nemochonk|nemo[-_]?chonk|mistral[-_]?5[-_]?nano|qwen3[._-]6|qwen3\.5.*(?:35b|a3b|moe)|qwen3[-_]?next|gemma[-_]?4.*(?:26b|a4b|moe)|lfm2\.5[-_]?24b|inkling[-_]?2|ornith|tiel[-_]?coder|occamy|groot[-_]?19b|flint[-_.]?40b|clover[-_]?35b|kolibri[-_]?1|laguna[-_]?s|glm[-_]?5\.3|deepseek[-_]?v4)/i;
   return raw
     .map((item): HfModelSummary | null => {
       const id = typeof item.id === "string" ? item.id : typeof item.modelId === "string" ? item.modelId : null;

@@ -10,20 +10,25 @@ import { TelemetryDeckView } from "./components/TelemetryDeckView";
 import { TopHorizon } from "./components/TopHorizon";
 import {
   fetchLiveBootstrap,
+  invokeCheckAppUpdate,
   invokeCheckRuntimeStatus,
   invokeEngineStatus,
   invokeGetAppPaths,
+  invokeInstallAppUpdate,
   invokeInstallRuntime,
   invokeListLocalModels,
   invokeProbeHardware,
   invokeSampleHardware,
   invokeStopEngine,
   isTauriRuntime,
+  listenAppUpdateProgress,
   listenRuntimeSetupProgress,
   openTelemetryStream,
 } from "./lib/telemetryClient";
 import type {
   AppPathsInfo,
+  AppUpdateProgress,
+  AppUpdateStatus,
   DeckView,
   ExecutionPlan,
   HardwareProfile,
@@ -70,6 +75,14 @@ export function App() {
   const [runtimeProgress, setRuntimeProgress] = useState<RuntimeInstallProgress | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
 
+  const [appUpdate, setAppUpdate] = useState<AppUpdateStatus | null>(null);
+  const [checkingAppUpdate, setCheckingAppUpdate] = useState(false);
+  const [appUpdateDismissed, setAppUpdateDismissed] = useState(false);
+  const [installingAppUpdate, setInstallingAppUpdate] = useState(false);
+  const [appUpdateProgress, setAppUpdateProgress] = useState<AppUpdateProgress | null>(null);
+  const [appUpdateError, setAppUpdateError] = useState<string | null>(null);
+  const [appUpdateNotice, setAppUpdateNotice] = useState<string | null>(null);
+
   const [endpoints, setEndpoints] = useState<PublicEndpoints>(EMPTY_ENDPOINTS);
   const [activePlan, setActivePlan] = useState<ExecutionPlan | null>(null);
   const [modelAlias, setModelAlias] = useState<string | null>(null);
@@ -95,6 +108,11 @@ export function App() {
     invokeCheckRuntimeStatus().then((rt) => {
       if (active && rt) setRuntimeStatus(rt);
     });
+    invokeCheckAppUpdate()
+      .then((u) => {
+        if (active && u) setAppUpdate(u);
+      })
+      .catch(() => {});
     refreshLocalModels();
     invokeEngineStatus().then((running) => {
       if (active) setManagedRunning(running);
@@ -105,11 +123,53 @@ export function App() {
     }).then((fn) => {
       unlisten = fn;
     });
+    let unlistenUpdate: (() => void) | null = null;
+    listenAppUpdateProgress((p) => {
+      if (active) setAppUpdateProgress(p);
+    }).then((fn) => {
+      unlistenUpdate = fn;
+    });
     return () => {
       active = false;
       if (unlisten) unlisten();
+      if (unlistenUpdate) unlistenUpdate();
     };
   }, [refreshLocalModels]);
+
+  const handleCheckAppUpdate = async () => {
+    if (checkingAppUpdate) return;
+    setCheckingAppUpdate(true);
+    setAppUpdateError(null);
+    setAppUpdateNotice(null);
+    try {
+      const status = await invokeCheckAppUpdate();
+      if (status) {
+        setAppUpdate(status);
+        setAppUpdateDismissed(false);
+        if (!status.update_available) {
+          setAppUpdateNotice(`Yttrium v${status.current_version} is up to date.`);
+          window.setTimeout(() => setAppUpdateNotice(null), 5000);
+        }
+      }
+    } catch (err) {
+      setAppUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingAppUpdate(false);
+    }
+  };
+
+  const handleInstallAppUpdate = async () => {
+    if (installingAppUpdate) return;
+    setInstallingAppUpdate(true);
+    setAppUpdateError(null);
+    setAppUpdateProgress(null);
+    try {
+      await invokeInstallAppUpdate();
+    } catch (err) {
+      setAppUpdateError(err instanceof Error ? err.message : String(err));
+      setInstallingAppUpdate(false);
+    }
+  };
 
   const handleInstallRuntime = async () => {
     if (installingRuntime) return;
@@ -246,19 +306,128 @@ export function App() {
             managedRunning={managedRunning}
             engineLaunching={engineLaunching}
             stopping={stopping}
+            appUpdate={appUpdate}
+            checkingAppUpdate={checkingAppUpdate}
+            onCheckAppUpdate={handleCheckAppUpdate}
+            onRevealAppUpdate={() => setAppUpdateDismissed(false)}
             onStopEngine={handleStopEngine}
             onNavigate={setActiveView}
           />
 
-          {runtimeStatus && !runtimeStatus.ready && (
+          {appUpdateNotice && (
+            <div className="inline-notice ok mono" style={{ marginBottom: 14 }}>
+              {appUpdateNotice}
+            </div>
+          )}
+
+          {appUpdateError && (!appUpdate?.update_available || appUpdateDismissed) && (
+            <div className="inline-notice warn mono" style={{ marginBottom: 14 }}>
+              {appUpdateError}
+            </div>
+          )}
+
+          {appUpdate?.update_available && !appUpdateDismissed && (
+            <section className="deck" style={{ marginBottom: 18, borderColor: "rgba(167,139,250,0.42)" }}>
+              <div
+                className="deck-header"
+                style={{
+                  flexWrap: "wrap",
+                  gap: 12,
+                  marginBottom: appUpdateProgress || appUpdateError ? 12 : 0,
+                }}
+              >
+                <div>
+                  <div className="deck-kicker">
+                    Yttrium Update Available ({appUpdate.latest_tag})
+                  </div>
+                  <div className="deck-submeta" style={{ marginTop: 4 }}>
+                    <span className="mono">
+                      v{appUpdate.current_version} → v{appUpdate.latest_version}
+                    </span>
+                    {" · "}
+                    {appUpdate.release_name} — downloads from GitHub Releases and verifies{" "}
+                    <span className="mono">SHA256SUMS.txt</span> before launching the installer.
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="chip-btn"
+                    disabled={installingAppUpdate}
+                    onClick={() => setAppUpdateDismissed(true)}
+                  >
+                    Later
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-violet-btn"
+                    disabled={installingAppUpdate}
+                    onClick={handleInstallAppUpdate}
+                  >
+                    <Download size={14} />
+                    <span>
+                      {installingAppUpdate
+                        ? "Updating..."
+                        : `Update to ${appUpdate.latest_tag}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+              {appUpdateProgress && (
+                <div className="deck-recessed" style={{ padding: "10px 12px" }}>
+                  <div className="mem-label-row mono" style={{ fontSize: 11.5 }}>
+                    <span>
+                      [{appUpdateProgress.stage}] {appUpdateProgress.detail}
+                    </span>
+                    <span className="tabular">
+                      {appUpdateProgress.total_bytes
+                        ? `${((appUpdateProgress.downloaded_bytes / appUpdateProgress.total_bytes) * 100).toFixed(1)}%`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="context-track" style={{ marginTop: 6 }}>
+                    <div
+                      className="context-fill"
+                      style={{
+                        width: appUpdateProgress.total_bytes
+                          ? `${Math.min(100, (appUpdateProgress.downloaded_bytes / appUpdateProgress.total_bytes) * 100).toFixed(1)}%`
+                          : appUpdateProgress.stage === "launching"
+                            ? "100%"
+                            : "65%",
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+              {appUpdateError && <div className="inline-notice warn mono">{appUpdateError}</div>}
+            </section>
+          )}
+
+          {runtimeStatus && (!runtimeStatus.ready || runtimeStatus.update_available) && (
             <section className="deck" style={{ marginBottom: 18, borderColor: "rgba(167,139,250,0.35)" }}>
               <div className="deck-header" style={{ flexWrap: "wrap", gap: 12, marginBottom: runtimeProgress || runtimeError ? 12 : 0 }}>
                 <div>
-                  <div className="deck-kicker">PolyStrata Engine Setup Required ({runtimeStatus.polystrata_version})</div>
+                  <div className="deck-kicker">
+                    {runtimeStatus.ready && runtimeStatus.update_available
+                      ? `PolyStrata Runtime Update Available (${runtimeStatus.polystrata_version})`
+                      : `PolyStrata Engine Setup Required (${runtimeStatus.polystrata_version})`}
+                  </div>
                   <div className="deck-submeta" style={{ marginTop: 4 }}>
-                    Downloads PolyStrata (MIT), portable Python 3.12 (PSF-2.0), and NVIDIA CUDA 13
-                    runtime wheels from PyPI (governed by the NVIDIA CUDA Toolkit EULA) into{" "}
-                    <span className="mono">{runtimeStatus.install_root}</span> (no admin required).
+                    {runtimeStatus.ready && runtimeStatus.update_available ? (
+                      <>
+                        Installed:{" "}
+                        <span className="mono">{runtimeStatus.installed_version ?? "older / unversioned"}</span>{" "}
+                        → Target: <span className="mono">{runtimeStatus.polystrata_version}</span>{" "}
+                        (enables NemoChonk 95B &amp; latest CUDA optimizations) into{" "}
+                        <span className="mono">{runtimeStatus.install_root}</span>.
+                      </>
+                    ) : (
+                      <>
+                        Downloads PolyStrata (MIT), portable Python 3.12 (PSF-2.0), and NVIDIA CUDA 13
+                        runtime wheels from PyPI (governed by the NVIDIA CUDA Toolkit EULA) into{" "}
+                        <span className="mono">{runtimeStatus.install_root}</span> (no admin required).
+                      </>
+                    )}
                   </div>
                 </div>
                 <button
@@ -268,7 +437,15 @@ export function App() {
                   onClick={handleInstallRuntime}
                 >
                   <Download size={14} />
-                  <span>{installingRuntime ? "Installing PolyStrata..." : "Install PolyStrata Runtime"}</span>
+                  <span>
+                    {installingRuntime
+                      ? runtimeStatus.ready && runtimeStatus.update_available
+                        ? "Updating PolyStrata..."
+                        : "Installing PolyStrata..."
+                      : runtimeStatus.ready && runtimeStatus.update_available
+                        ? "Update PolyStrata Runtime"
+                        : "Install PolyStrata Runtime"}
+                  </span>
                 </button>
               </div>
               {runtimeProgress && (

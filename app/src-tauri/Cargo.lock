@@ -4931,12 +4931,14 @@ dependencies = [
 
 [[package]]
 name = "yttrium-deck"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
+ "futures-util",
  "reqwest",
  "rfd",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tokio",
@@ -4951,7 +4953,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-gateway"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -4971,7 +4973,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-gguf"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -4979,7 +4981,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-hub"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -4996,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-hw"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nvml-wrapper",
  "serde",
@@ -5006,7 +5008,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-planner"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5017,7 +5019,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-supervisor"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "flate2",
  "futures-util",
@@ -5037,7 +5039,7 @@ dependencies = [
 
 [[package]]
 name = "yttrium-telemetry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "reqwest",
  "serde",

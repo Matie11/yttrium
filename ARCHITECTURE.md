@@ -25,7 +25,7 @@ flowchart LR
 
     subgraph Worker["Isolated PolyStrata Worker Tree (Job Object)"]
         PY["serve/server.py (Python 3.12)\n:8080 Loopback + Internal Key\nTokenizer · Jinja · Tool Calls"]
-        POLY["strata-poly.exe (CUDA 13)\nv0.2.20-poly.17 / engine 0.1.66\nDynamic Hot-Expert Pool + Exact KV Block Cache"]
+        POLY["strata-poly.exe (CUDA 13)\nv0.2.20-poly.19 / engine 0.1.66\nDynamic Hot-Expert Pool + Exact KV Block Cache"]
     end
 
     OAI --> GW
@@ -97,7 +97,7 @@ flowchart TD
 | Crate / Package | Role |
 |---|---|
 | `crates/yttrium-hw` | NVML GPU probe, PCIe link telemetry, CPU P/E-core topology, Win32 memory & commit charge, sequential RAM bandwidth microbenchmark |
-| `crates/yttrium-gguf` | Pure-Rust GGUF v3 shard parser, 13-architecture `strata-poly` support filter, bounded 4 MiB HTTP `Range` remote inspection |
+| `crates/yttrium-gguf` | Pure-Rust GGUF v3 shard parser, 14-architecture `strata-poly` support filter, array-typed metadata support, bounded 4 MiB HTTP `Range` remote inspection |
 | `crates/yttrium-planner` | Deterministic execution planner (`--vram-pool`, adaptive exact KV / `--kv-block-cache`, lossless MTP + `--draft-head-q4` + `--leviathan`, `--ram-experts-mib`, `--ple-mmap` / `--ple-direct`) |
 | `crates/yttrium-supervisor` | Runtime discovery, 1-click PolyStrata/CUDA 13/Python 3.12 installer (`installer.rs`), GGUF tokenizer extraction, Windows Job Object lifecycle & WDDM VRAM reserve verification |
 | `crates/yttrium-telemetry` | 5-panel snapshot schema, PolyStrata `/metrics` JSON parser, 5 Hz ring buffer & broadcast SSE hub |
@@ -147,8 +147,8 @@ The React frontend exposes five views via the floating `OrbitalRail`:
 | `BenchmarksView` | Reference RTX 3070 8 GB exact-routing baseline comparisons and methodology view |
 | `GatewayView` | OpenAI (`:8787`) & Anthropic (`:8788`) status, auth mode toggle, masked DPAPI key controls, live **Model ID Override** panels, copyable snippets, live endpoint tester |
 
-`app/src-tauri/src/lib.rs` registers **27 IPC commands** grouped across:
-- **Paths & Runtime Bootstrap (3):** `get_app_paths`, `check_runtime_status`, `install_runtime`
+`app/src-tauri/src/lib.rs` registers **29 IPC commands** grouped across:
+- **Paths, Runtime Bootstrap & Updates (5):** `get_app_paths`, `check_runtime_status`, `install_runtime`, `check_app_update`, `install_app_update`
 - **Dialogs & Local Hardware/Library (5):** `pick_model_file`, `pick_directory`, `probe_local_hardware`, `sample_local_hardware`, `list_local_models`
 - **Profiles & Session Persistence (6):** `list_saved_profiles`, `save_user_profile`, `list_user_profiles`, `delete_user_profile`, `load_last_session`, `save_last_session`
 - **Inspection & Planning (2):** `inspect_local_model`, `compute_execution_plan`

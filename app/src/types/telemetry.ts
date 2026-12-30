@@ -175,6 +175,8 @@ export interface AppPathsInfo {
 export interface RuntimeStatus {
   ready: boolean;
   polystrata_version: string;
+  installed_version?: string | null;
+  update_available?: boolean;
   install_root: string;
   engine_binary: string | null;
   terminal_dir: string | null;
@@ -187,6 +189,28 @@ export interface RuntimeInstallProgress {
   step_index: number;
   step_count: number;
   step_label: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  detail: string;
+}
+
+export interface AppUpdateStatus {
+  current_version: string;
+  latest_version: string;
+  latest_tag: string;
+  update_available: boolean;
+  release_name: string;
+  release_notes: string;
+  release_url: string;
+  published_at: string | null;
+  installer_name: string | null;
+  installer_url: string | null;
+  installer_size_bytes: number | null;
+  sha256_sums_url: string | null;
+}
+
+export interface AppUpdateProgress {
+  stage: string;
   downloaded_bytes: number;
   total_bytes: number | null;
   detail: string;

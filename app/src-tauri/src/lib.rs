@@ -1,3 +1,5 @@
+mod updater;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -8,6 +10,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 use tokio::sync::Mutex;
+use updater::{
+    AppUpdateProgress, AppUpdateStatus, check_for_app_update, download_verified_installer,
+    launch_installer,
+};
 use yttrium_gateway::{
     EndpointProtocol, GatewayServers, KeyStore, generate_api_key, normalize_model_override,
 };
@@ -131,6 +137,62 @@ async fn install_runtime(app: tauri::AppHandle) -> Result<RuntimeStatus, String>
     .await
     .map_err(|e| e.to_string())?;
     Ok(inspect_runtime_status())
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<AppUpdateStatus, String> {
+    check_for_app_update(env!("CARGO_PKG_VERSION")).await
+}
+
+#[tauri::command]
+async fn install_app_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<String, String> {
+    let status = check_for_app_update(env!("CARGO_PKG_VERSION")).await?;
+    if !status.update_available {
+        return Err(format!(
+            "Yttrium {} is already up to date.",
+            status.current_version
+        ));
+    }
+
+    let updates_dir = yttrium_app_data_dir().join("updates");
+    let app_handle = app.clone();
+    let installer_path = download_verified_installer(&status, &updates_dir, |progress| {
+        let _ = app_handle.emit("app-update-progress", progress);
+    })
+    .await?;
+
+    // Cancel any in-flight engine startup and cleanly tear down any running worker
+    // so GPU VRAM is freed and nothing locks files before the installer runs.
+    if let Some(cancel) = state.startup_cancel.lock().await.as_ref() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    let existing = state.runtime.lock().await.take();
+    if let Some(rt) = existing {
+        teardown_runtime(rt).await;
+    }
+
+    let _ = app.emit(
+        "app-update-progress",
+        AppUpdateProgress {
+            stage: "launching".to_string(),
+            downloaded_bytes: 0,
+            total_bytes: None,
+            detail: "Launching verified installer...".to_string(),
+        },
+    );
+
+    launch_installer(&installer_path)?;
+
+    let app_for_exit = app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        app_for_exit.exit(0);
+    });
+
+    Ok(clean_win_path(&installer_path))
 }
 
 #[tauri::command]
@@ -1170,6 +1232,8 @@ pub fn run() {
             get_app_paths,
             check_runtime_status,
             install_runtime,
+            check_app_update,
+            install_app_update,
             pick_model_file,
             pick_directory,
             probe_local_hardware,

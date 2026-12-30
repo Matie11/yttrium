@@ -29,6 +29,7 @@ Running 35B+ MoE models on 8 GB VRAM GPUs usually forces either heavy quality tr
 | Architecture Key | Model Families |
 |---|---|
 | `qwen4exp` | Qwen4 MoE (e.g. 35B-A3B, 122B-A10B) |
+| `nemochonk` | Mistral 5 Nano / NemoChonk-Nano-95B-A7B MoE |
 | `qwen35moe` | Qwen3.6 / Qwen3.5 MoE, Ornith, Tiel Coder, Occamy, Groot 19B-A3B, MiniCPM-V 4.7 |
 | `qwen3next` | Qwen3-Next MoE (e.g. 80B-A3B) |
 | `gemma4` | Gemma 4 MoE (`26B-A4B`) |
@@ -52,10 +53,10 @@ Running 35B+ MoE models on 8 GB VRAM GPUs usually forces either heavy quality tr
 1. Download `Yttrium_<version>_x64-setup.exe` (or `.msi`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Matie11/yttrium/releases).
 2. Verify the installer checksum before running (recommended, since open-source release binaries are unsigned and trigger Windows SmartScreen):
    ```powershell
-   Get-FileHash .\Yttrium_0.2.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\Yttrium_<version>_x64-setup.exe -Algorithm SHA256
    ```
-3. Run the per-user installer (no administrator rights required) and launch **Yttrium**.
-4. Click **Install PolyStrata Runtime** once inside the app to download pinned PolyStrata `v0.2.20-poly.17`, portable Python 3.12 (PSF-2.0), and official NVIDIA CUDA 13 runtime wheels from PyPI (governed by the NVIDIA CUDA Toolkit EULA).
+3. Run the per-user installer (no administrator rights required) and launch **Yttrium**. Later updates can be checked and applied from the **Update** button in the top bar (verified automatically against `SHA256SUMS.txt`).
+4. Click **Install PolyStrata Runtime** once inside the app to download pinned PolyStrata `v0.2.20-poly.19`, portable Python 3.12 (PSF-2.0), and official NVIDIA CUDA 13 runtime wheels from PyPI (governed by the NVIDIA CUDA Toolkit EULA).
 5. Download or browse to any PolyStrata-compatible `.gguf` model in **Model Hub** / **Engine Tuning** and launch.
 
 ### Headless CLI (`yttrium.exe`)
