@@ -1,6 +1,6 @@
 //! Built-in, zero-admin PolyStrata runtime bootstrapper for end users.
 //!
-//! Downloads and installs the pinned PolyStrata `v0.2.20-poly.17` terminal server,
+//! Downloads and installs the pinned PolyStrata `v0.2.20-poly.19` terminal server,
 //! `strata-poly` CUDA 13 binary, official NVIDIA CUDA 13 runtime DLL wheels, and a
 //! self-contained portable CPython 3.12 runtime under the user's app data directory
 //! (never requiring Git, admin privileges, or global Python installs).
@@ -16,12 +16,12 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
 /// Pinned PolyStrata release tag installed by Yttrium.
-pub const POLYSTRATA_VERSION_TAG: &str = "v0.2.20-poly.17";
+pub const POLYSTRATA_VERSION_TAG: &str = "v0.2.20-poly.19";
 /// GitHub archive containing PolyStrata's `terminal/` server, tokenizer extractor, and draft vocab.
 pub const POLYSTRATA_SOURCE_ZIP_URL: &str =
-    "https://github.com/simplexai-labs/PolyStrata/archive/refs/tags/v0.2.20-poly.17.zip";
+    "https://github.com/simplexai-labs/PolyStrata/archive/refs/tags/v0.2.20-poly.19.zip";
 /// Pinned Windows x64 CUDA 13 binary archive (`strata-poly.exe`, `strata-vision.exe`, profiles).
-pub const STRATA_POLY_WIN_ZIP_URL: &str = "https://github.com/simplexai-labs/PolyStrata/releases/download/v0.2.20-poly.17/strata-poly-windows-x64-09460b8a0ef23008.zip";
+pub const STRATA_POLY_WIN_ZIP_URL: &str = "https://github.com/simplexai-labs/PolyStrata/releases/download/v0.2.20-poly.19/strata-poly-windows-x64-48f533fef5ea3daa.zip";
 /// Official PyPI wheel supplying `cublas64_13.dll` and `cublasLt64_13.dll`.
 pub const CUDA_CUBLAS_WIN_WHL_URL: &str = "https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c21b50823efc63544490a885fea0b604911c0ab/nvidia_cublas-13.0.2.14-py3-none-win_amd64.whl";
 /// Official PyPI wheel supplying `cudart64_13.dll`.
@@ -30,12 +30,17 @@ pub const CUDA_RUNTIME_WIN_WHL_URL: &str = "https://files.pythonhosted.org/packa
 pub const PORTABLE_PYTHON_WIN_TAR_GZ_URL: &str = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz";
 
 const REQUIRED_CUDA_DLLS: &[&str] = &["cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll"];
+const POLYSTRATA_VERSION_MARKER: &str = ".yttrium-polystrata-version";
 
 /// Health snapshot of the local PolyStrata runtime stack.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeStatus {
     pub ready: bool,
     pub polystrata_version: String,
+    #[serde(default)]
+    pub installed_version: Option<String>,
+    #[serde(default)]
+    pub update_available: bool,
     pub install_root: String,
     pub engine_binary: Option<String>,
     pub terminal_dir: Option<String>,
@@ -55,6 +60,13 @@ pub struct RuntimeInstallProgress {
     pub detail: String,
 }
 
+fn read_version_marker(dir: &Path) -> Option<String> {
+    fs::read_to_string(dir.join(POLYSTRATA_VERSION_MARKER))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 /// Checks whether the PolyStrata engine, terminal server, CUDA 13 DLLs, and Python runtime are ready.
 pub fn inspect_runtime_status() -> RuntimeStatus {
     let install_root = default_app_data_dir();
@@ -68,15 +80,34 @@ pub fn inspect_runtime_status() -> RuntimeStatus {
             } else {
                 true
             };
+            let bin_dir = rt.engine_binary.parent();
+            let bin_ver = bin_dir.and_then(read_version_marker);
+            let term_ver = read_version_marker(&rt.terminal_dir);
+            let is_current = bin_ver.as_deref() == Some(POLYSTRATA_VERSION_TAG)
+                && term_ver.as_deref() == Some(POLYSTRATA_VERSION_TAG);
+            let installed_version = if is_current {
+                Some(POLYSTRATA_VERSION_TAG.to_string())
+            } else {
+                bin_ver.or(term_ver)
+            };
+            let update_available = !is_current;
             let mut missing = Vec::new();
             if !cuda_dlls_ready {
                 missing.push(
                     "NVIDIA CUDA 13 runtime DLLs (cublas64_13.dll, cudart64_13.dll)".to_string(),
                 );
             }
+            if update_available {
+                missing.push(format!(
+                    "PolyStrata runtime update available (installed: {}, target: {POLYSTRATA_VERSION_TAG})",
+                    installed_version.as_deref().unwrap_or("unversioned / older")
+                ));
+            }
             RuntimeStatus {
-                ready: missing.is_empty(),
+                ready: cuda_dlls_ready,
                 polystrata_version: POLYSTRATA_VERSION_TAG.to_string(),
+                installed_version,
+                update_available,
                 install_root: install_root.display().to_string(),
                 engine_binary: Some(rt.engine_binary.display().to_string()),
                 terminal_dir: Some(rt.terminal_dir.display().to_string()),
@@ -88,6 +119,8 @@ pub fn inspect_runtime_status() -> RuntimeStatus {
         Err(err) => RuntimeStatus {
             ready: false,
             polystrata_version: POLYSTRATA_VERSION_TAG.to_string(),
+            installed_version: None,
+            update_available: false,
             install_root: install_root.display().to_string(),
             engine_binary: None,
             terminal_dir: None,
@@ -140,7 +173,9 @@ where
         .map_err(|e| SupervisorError::Windows(format!("HTTP client init: {e}")))?;
 
     // Step 1: PolyStrata terminal server & tokenizer tools
-    if !terminal_dir.join("serve").join("server.py").is_file() {
+    let terminal_current =
+        read_version_marker(&terminal_dir).as_deref() == Some(POLYSTRATA_VERSION_TAG);
+    if !terminal_dir.join("serve").join("server.py").is_file() || !terminal_current {
         let zip_path = tmp_dir.join("polystrata-src.zip");
         download_with_progress(
             &client,
@@ -168,10 +203,15 @@ where
             .await
             .map_err(|e| SupervisorError::Windows(format!("extract join: {e}")))??;
         let _ = fs::remove_file(&zip_path);
+        let _ = fs::write(
+            terminal_dir.join(POLYSTRATA_VERSION_MARKER),
+            POLYSTRATA_VERSION_TAG,
+        );
     }
 
     // Step 2: PolyStrata CUDA 13 engine binaries (`strata-poly.exe`, `strata-vision.exe`, profiles)
-    if !bin_dir.join("strata-poly.exe").is_file() {
+    let bin_current = read_version_marker(&bin_dir).as_deref() == Some(POLYSTRATA_VERSION_TAG);
+    if !bin_dir.join("strata-poly.exe").is_file() || !bin_current {
         let zip_path = tmp_dir.join("strata-poly-win-x64.zip");
         download_with_progress(
             &client,
@@ -180,7 +220,7 @@ where
             1,
             step_count,
             "PolyStrata CUDA 13 Engine",
-            "Downloading strata-poly.exe & expert profiles (~123 MB)...",
+            "Downloading strata-poly.exe & expert profiles (~157 MB)...",
             &mut on_progress,
         )
         .await?;
@@ -199,6 +239,10 @@ where
             .await
             .map_err(|e| SupervisorError::Windows(format!("extract join: {e}")))??;
         let _ = fs::remove_file(&zip_path);
+        let _ = fs::write(
+            bin_dir.join(POLYSTRATA_VERSION_MARKER),
+            POLYSTRATA_VERSION_TAG,
+        );
     }
 
     // Step 3: Official NVIDIA CUDA 13 runtime DLL wheels (cublas64_13.dll, cudart64_13.dll)
@@ -265,7 +309,7 @@ where
     }
 
     // Step 5: Install PolyStrata server Python dependencies into the isolated runtime
-    let deps_marker = python_dir.join(".yttrium-deps-v0220-poly17");
+    let deps_marker = python_dir.join(".yttrium-deps-v0220-poly19");
     let reqs_path = terminal_dir.join("requirements.txt");
     if !deps_marker.is_file() && reqs_path.is_file() {
         on_progress(RuntimeInstallProgress {

@@ -42,6 +42,7 @@ interface HubViewProps {
 const POLYSTRATA_FAMILY_CHIPS: { label: string; query: string }[] = [
   { label: "All PolyStrata", query: "" },
   { label: "Qwen4", query: "Qwen4-35B-A3B" },
+  { label: "NemoChonk 95B", query: "NemoChonk-Nano-95B" },
   { label: "Qwen3.6 / 3.5", query: "Qwen3.6-35B-A3B" },
   { label: "Gemma 4", query: "Gemma-4-26B" },
   { label: "LFM2.5", query: "LFM2.5-24B" },
@@ -86,12 +87,15 @@ function formatGiB(bytes: number): string {
 
 function extractQuantInfo(filename: string): { badge: string; quality: string } {
   const m = filename.match(
-    /(UD-)?(IQ[1-4]_(?:XXS|XS|S|M|L|XL)|Q[2-8]_(?:K_(?:S|M|L|XL)|K|0|1)|TQ[1-4]_[0-9A-Z]+|BF16|F16|F32)/i,
+    /(UD-)?(IQ[1-4]_(?:XXS|XS|S|M|L|XL)|Q[2-8]_(?:K_(?:S|M|L|XL)|K|0|1)|TQ[1-4]_[0-9A-Z]+|MXFP4(?:_MOE)?|BF16|F16|F32)/i,
   );
   if (!m) {
     return { badge: "GGUF", quality: "Standard build" };
   }
   const badge = m[0].toUpperCase();
+  if (badge.includes("MXFP4")) {
+    return { badge, quality: "4-bit Native MoE" };
+  }
   if (badge.includes("IQ1") || badge.includes("Q2") || badge.includes("IQ2")) {
     return { badge, quality: "2-bit Compact" };
   }
@@ -250,7 +254,7 @@ export function HubView({
       if (results.length === 0) {
         setSearchError(
           q
-            ? `No PolyStrata-compatible GGUF repositories matched "${q}". Only models supported by strata-poly (Qwen4, Qwen3.6/3.5 MoE, Gemma 4, LFM2.5-24B, Inkling 2, Ornith/Tiel, Flint, Clover, Kolibri, GLM 5.3, DeepSeek V4) are shown.`
+            ? `No PolyStrata-compatible GGUF repositories matched "${q}". Only models supported by strata-poly (Qwen4, NemoChonk 95B, Qwen3.6/3.5 MoE, Gemma 4, LFM2.5-24B, Inkling 2, Ornith/Tiel, Flint, Clover, Kolibri, GLM 5.3, DeepSeek V4) are shown.`
             : "No PolyStrata-compatible GGUF repositories returned right now. Check internet connectivity or retry.",
         );
       }
@@ -398,7 +402,7 @@ export function HubView({
               className="hub-search-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search PolyStrata-compatible models (Qwen4, Qwen3.6, Gemma 4, LFM2.5, Inkling 2...)"
+              placeholder="Search PolyStrata-compatible models (Qwen4, NemoChonk 95B, Qwen3.6, Gemma 4, LFM2.5, Inkling 2...)"
               onKeyDown={(e) => {
                 if (e.key === "Enter") runSearch();
               }}
@@ -551,9 +555,10 @@ export function HubView({
             const rawFiles = repoFilesCache[model.id];
             const cat = maybeCategorize(rawFiles);
             const filterNeedle = quantFilter.trim().toLowerCase();
+            const hasTopLevelQuants = cat ? cat.quants.some((q) => !q.isSubfolder) : false;
             const visibleQuants = cat
               ? cat.quants.filter((q) => {
-                  if (!showSubfolders && q.isSubfolder) return false;
+                  if (!showSubfolders && hasTopLevelQuants && q.isSubfolder) return false;
                   if (!filterNeedle) return true;
                   return (
                     q.label.toLowerCase().includes(filterNeedle) ||
@@ -636,7 +641,7 @@ export function HubView({
                             onChange={(e) => setQuantFilter(e.target.value)}
                             placeholder="Filter quant (IQ3_S, Q4_K_M, Q8_0)..."
                           />
-                          {cat.hasSubfolderQuants && (
+                          {cat.hasSubfolderQuants && hasTopLevelQuants && (
                             <button
                               type="button"
                               className="chip-btn"

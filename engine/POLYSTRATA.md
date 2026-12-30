@@ -5,9 +5,9 @@ Yttrium uses **PolyStrata** (`https://github.com/simplexai-labs/PolyStrata`) as 
 ## Pinned Baseline
 
 - **Upstream Repository:** `https://github.com/simplexai-labs/PolyStrata`
-- **Pinned Release Tag:** `v0.2.20-poly.17` (`commit bac6c1c3e26990e20ba6a17304d3ef5e5d4be63e`)
+- **Pinned Release Tag:** `v0.2.20-poly.19` (`commit 9a01822424c06dafb7811f2abb2f0eb14f4b8b4b`)
 - **Engine Version:** `strata-poly 0.1.66` (CUDA 13.0, MSVC 14.44)
-- **Windows x64 Archive:** `strata-poly-windows-x64-09460b8a0ef23008.zip`
+- **Windows x64 Archive:** `strata-poly-windows-x64-48f533fef5ea3daa.zip`
 
 ## Local Runtime Layout (gitignored)
 
@@ -20,7 +20,7 @@ engine/
 
 ## Supported `strata-poly` MoE Architectures
 
-`qwen4exp`, `qwen35moe`, `qwen3next`, `clover_moe`, `inkling2`, `inkling2_loop`, `kolibri1`, `flint`, `lfm2moe`, `laguna`, `gemma4`, `glm5next` / `glm5-next`, `deepseek4`.
+`qwen4exp`, `nemochonk`, `qwen35moe`, `qwen3next`, `clover_moe`, `inkling2`, `inkling2_loop`, `kolibri1`, `flint`, `lfm2moe`, `laguna`, `gemma4`, `glm5next` / `glm5-next`, `deepseek4`.
 
 ## Automatic Runtime Provisioning
 

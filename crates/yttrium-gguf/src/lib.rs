@@ -30,6 +30,7 @@ pub const POLYSTRATA_SUPPORTED_ARCHES: &[&str] = &[
     "glm5next",
     "glm5-next",
     "deepseek4",
+    "nemochonk",
 ];
 
 /// Returns `true` if `arch_name` (`general.architecture`) is natively supported by `strata-poly`.
@@ -50,6 +51,7 @@ pub fn supports_q8_kv(arch_name: &str) -> bool {
             | "laguna"
             | "inkling2"
             | "inkling2_loop"
+            | "nemochonk"
     )
 }
 
@@ -124,6 +126,10 @@ pub struct RemoteGgufHeader {
     pub expert_count: u32,
     pub active_experts: u32,
     pub head_count_kv: u32,
+    /// Number of attention layers with non-zero KV heads when `attention.head_count_kv`
+    /// is encoded as a per-layer array (e.g. hybrid SSM/attention architectures like `nemochonk`).
+    #[serde(default)]
+    pub kv_layer_count: Option<u32>,
     pub max_context_length: u32,
     pub tensor_count: u64,
 }
@@ -204,6 +210,9 @@ pub fn inspect_gguf_header_slice(bytes: &[u8]) -> Result<RemoteGgufHeader, GgufE
     let expert_count = meta_u32(&metadata, &arch_name, "expert_count").unwrap_or(0);
     let active_experts = meta_u32(&metadata, &arch_name, "expert_used_count").unwrap_or(0);
     let head_count_kv = meta_u32(&metadata, &arch_name, "attention.head_count_kv").unwrap_or(0);
+    let kv_layer_count = metadata
+        .get(&format!("{arch_name}.attention.head_count_kv"))
+        .and_then(MetaValue::nonzero_array_len);
     let max_context_length = meta_u32(&metadata, &arch_name, "context_length").unwrap_or(0);
     let classification = if expert_count > 0 {
         ModelArchitecture::Moe
@@ -218,6 +227,7 @@ pub fn inspect_gguf_header_slice(bytes: &[u8]) -> Result<RemoteGgufHeader, GgufE
         expert_count,
         active_experts,
         head_count_kv,
+        kv_layer_count,
         max_context_length,
         tensor_count,
     })
@@ -234,6 +244,10 @@ pub struct MoeTensorMap {
     pub expert_count: u32,
     pub active_experts: u32,
     pub head_count_kv: u32,
+    /// Number of attention layers with non-zero KV heads when `attention.head_count_kv`
+    /// is encoded as a per-layer array (e.g. hybrid SSM/attention architectures like `nemochonk`).
+    #[serde(default)]
+    pub kv_layer_count: Option<u32>,
     pub key_length: u32,
     pub value_length: u32,
     pub max_context_length: u32,
@@ -299,6 +313,7 @@ impl MoeTensorMap {
 #[derive(Debug, Clone)]
 enum MetaValue {
     Uint(u64),
+    UintArray(Vec<u64>),
     String(String),
     Other,
 }
@@ -307,6 +322,11 @@ impl MetaValue {
     fn as_u32(&self) -> Option<u32> {
         match self {
             MetaValue::Uint(v) => u32::try_from(*v).ok(),
+            MetaValue::UintArray(arr) => arr
+                .iter()
+                .copied()
+                .max()
+                .and_then(|v| u32::try_from(v).ok()),
             _ => None,
         }
     }
@@ -314,6 +334,14 @@ impl MetaValue {
     fn as_u64(&self) -> Option<u64> {
         match self {
             MetaValue::Uint(v) => Some(*v),
+            MetaValue::UintArray(arr) => arr.iter().copied().max(),
+            _ => None,
+        }
+    }
+
+    fn nonzero_array_len(&self) -> Option<u32> {
+        match self {
+            MetaValue::UintArray(arr) => Some(arr.iter().filter(|&&v| v > 0).count() as u32),
             _ => None,
         }
     }
@@ -404,6 +432,9 @@ pub fn inspect_gguf_file(path: &Path) -> Result<MoeTensorMap, GgufError> {
     let expert_count = meta_u32(&metadata, &arch_name, "expert_count").unwrap_or(0);
     let active_experts = meta_u32(&metadata, &arch_name, "expert_used_count").unwrap_or(0);
     let head_count_kv = meta_u32(&metadata, &arch_name, "attention.head_count_kv").unwrap_or(0);
+    let kv_layer_count = metadata
+        .get(&format!("{arch_name}.attention.head_count_kv"))
+        .and_then(MetaValue::nonzero_array_len);
     let key_length = meta_u32(&metadata, &arch_name, "attention.key_length")
         .or_else(|| {
             let embd = meta_u32(&metadata, &arch_name, "embedding_length")?;
@@ -502,6 +533,7 @@ pub fn inspect_gguf_file(path: &Path) -> Result<MoeTensorMap, GgufError> {
         expert_count,
         active_experts,
         head_count_kv,
+        kv_layer_count,
         key_length,
         value_length,
         max_context_length,
@@ -727,6 +759,13 @@ fn read_meta_value_bounded<R: Read + Seek>(
             if skip > total_len.saturating_sub(pos) {
                 return Err(eof());
             }
+            if keep && count <= 4096 && is_int_scalar(elem_kind) {
+                let mut vals = Vec::with_capacity(count as usize);
+                for _ in 0..count {
+                    vals.push(read_int_as_u64(r, elem_kind)?);
+                }
+                return Ok(MetaValue::UintArray(vals));
+            }
             r.seek(SeekFrom::Current(skip as i64))?;
         } else {
             for _ in 0..count {
@@ -764,6 +803,48 @@ fn read_meta_value_bounded<R: Read + Seek>(
     Ok(MetaValue::Other)
 }
 
+fn is_int_scalar(kind: u32) -> bool {
+    matches!(kind, 0..=5 | 10 | 11)
+}
+
+fn read_int_as_u64<R: Read>(r: &mut R, kind: u32) -> Result<u64, GgufError> {
+    match kind {
+        0 => {
+            let mut b = [0u8; 1];
+            r.read_exact(&mut b)?;
+            Ok(u64::from(b[0]))
+        }
+        1 => {
+            let mut b = [0u8; 1];
+            r.read_exact(&mut b)?;
+            Ok((b[0] as i8).max(0) as u64)
+        }
+        2 => {
+            let mut b = [0u8; 2];
+            r.read_exact(&mut b)?;
+            Ok(u64::from(u16::from_le_bytes(b)))
+        }
+        3 => {
+            let mut b = [0u8; 2];
+            r.read_exact(&mut b)?;
+            Ok(i16::from_le_bytes(b).max(0) as u64)
+        }
+        4 => Ok(u64::from(read_u32(r)?)),
+        5 => {
+            let mut b = [0u8; 4];
+            r.read_exact(&mut b)?;
+            Ok(i32::from_le_bytes(b).max(0) as u64)
+        }
+        10 => read_u64(r),
+        11 => {
+            let mut b = [0u8; 8];
+            r.read_exact(&mut b)?;
+            Ok(i64::from_le_bytes(b).max(0) as u64)
+        }
+        _ => Err(GgufError::UnsupportedValueType(kind)),
+    }
+}
+
 fn scalar_width(kind: u32) -> Option<u64> {
     match kind {
         0 | 1 | 7 => Some(1), // uint8, int8, bool
@@ -791,6 +872,13 @@ fn read_meta_value<R: Read + Seek>(
         let elem_kind = read_u32(r)?;
         let count = read_u64(r)?;
         if let Some(w) = scalar_width(elem_kind) {
+            if keep && count <= 4096 && is_int_scalar(elem_kind) {
+                let mut vals = Vec::with_capacity(count as usize);
+                for _ in 0..count {
+                    vals.push(read_int_as_u64(r, elem_kind)?);
+                }
+                return Ok(MetaValue::UintArray(vals));
+            }
             r.seek(SeekFrom::Current((w.saturating_mul(count)) as i64))?;
         } else {
             for _ in 0..count {
@@ -871,6 +959,7 @@ mod tests {
             expert_count: 256,
             active_experts: 8,
             head_count_kv: 2,
+            kv_layer_count: None,
             key_length: 128,
             value_length: 128,
             max_context_length: 262144,
@@ -1001,5 +1090,93 @@ mod tests {
         assert_eq!(header.layer_count, 40);
         assert_eq!(header.expert_count, 256);
         assert_eq!(header.tensor_count, 128);
+    }
+
+    #[test]
+    fn parse_nemochonk_array_head_count_kv_and_ungated_experts() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"GGUF");
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&2u64.to_le_bytes()); // tensor_count
+        buf.extend_from_slice(&5u64.to_le_bytes()); // kv_count
+
+        let push_str = |b: &mut Vec<u8>, s: &str| {
+            b.extend_from_slice(&(s.len() as u64).to_le_bytes());
+            b.extend_from_slice(s.as_bytes());
+        };
+
+        // kv 1: general.architecture = "nemochonk"
+        push_str(&mut buf, "general.architecture");
+        buf.extend_from_slice(&8u32.to_le_bytes());
+        push_str(&mut buf, "nemochonk");
+
+        // kv 2: nemochonk.block_count = 40
+        push_str(&mut buf, "nemochonk.block_count");
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        buf.extend_from_slice(&40u32.to_le_bytes());
+
+        // kv 3: nemochonk.expert_count = 512
+        push_str(&mut buf, "nemochonk.expert_count");
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        buf.extend_from_slice(&512u32.to_le_bytes());
+
+        // kv 4: nemochonk.expert_used_count = 10
+        push_str(&mut buf, "nemochonk.expert_used_count");
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        buf.extend_from_slice(&10u32.to_le_bytes());
+
+        // kv 5: nemochonk.attention.head_count_kv = [0,0,0,0,1,...] (40 ints: 32 GDP, 8 attn)
+        push_str(&mut buf, "nemochonk.attention.head_count_kv");
+        buf.extend_from_slice(&9u32.to_le_bytes()); // array
+        buf.extend_from_slice(&4u32.to_le_bytes()); // uint32
+        buf.extend_from_slice(&40u64.to_le_bytes());
+        for i in 0..40 {
+            let v: u32 = if (i + 1) % 5 == 0 { 1 } else { 0 };
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+
+        // tensor 1: ungated routed expert (no ffn_gate_exps in NemoChonk)
+        push_str(&mut buf, "blk.4.ffn_up_exps.weight");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&64u64.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+
+        // tensor 2: shared expert
+        push_str(&mut buf, "blk.4.ffn_up_shexp.weight");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&32u64.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&256u64.to_le_bytes());
+
+        while buf.len() % 32 != 0 {
+            buf.push(0);
+        }
+        buf.resize(buf.len() + 384, 0);
+
+        let header = inspect_gguf_header_slice(&buf).unwrap();
+        assert_eq!(header.arch_name, "nemochonk");
+        assert_eq!(header.classification, ModelArchitecture::Moe);
+        assert_eq!(header.layer_count, 40);
+        assert_eq!(header.expert_count, 512);
+        assert_eq!(header.active_experts, 10);
+        assert_eq!(header.head_count_kv, 1);
+        assert_eq!(header.kv_layer_count, Some(8));
+        assert!(is_polystrata_supported_arch(&header.arch_name));
+        assert!(supports_q8_kv(&header.arch_name));
+        assert!(!supports_kv_block_cache(&header.arch_name));
+        assert_eq!(server_arch_key(&header.arch_name), None);
+
+        let tmp = std::env::temp_dir().join("yttrium_test_nemochonk.gguf");
+        std::fs::write(&tmp, &buf).unwrap();
+        let map = inspect_gguf_file(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+
+        assert_eq!(map.arch_name, "nemochonk");
+        assert_eq!(map.head_count_kv, 1);
+        assert_eq!(map.kv_layer_count, Some(8));
+        assert_eq!(map.total_routed_expert_bytes, 256);
+        assert_eq!(map.total_shared_expert_bytes, 128);
+        assert!(!map.has_mixed_gate_up_types);
     }
 }

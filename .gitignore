@@ -6,6 +6,8 @@ engine/build/
 engine/polystrata/
 engine/polystrata-bin/
 engine/polystrata-cache/
+engine/python/
+engine/.setup-tmp/
 app/dist/
 app/src-tauri/target/
 app/src-tauri/gen/schemas/

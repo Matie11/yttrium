@@ -11,7 +11,7 @@ A concise description of what happened and what you expected.
 
 ## Environment
 - **Yttrium version:** (e.g. `v0.2.0` desktop / CLI)
-- **PolyStrata runtime tag:** (e.g. `v0.2.20-poly.17` / `strata-poly 0.1.66`)
+- **PolyStrata runtime tag:** (e.g. `v0.2.20-poly.19` / `strata-poly 0.1.66`)
 - **OS & NVIDIA Driver:** (e.g. Windows 11 Pro 24H2, driver `xxx.xx`)
 - **Hardware (`yttrium probe --bench` output):**
   ```text

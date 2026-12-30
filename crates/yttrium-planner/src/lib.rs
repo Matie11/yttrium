@@ -31,7 +31,7 @@ pub const KV_BLOCK_CACHE_MIN_CONTEXT: u32 = 22_528;
 #[derive(Debug, Error)]
 pub enum PlanError {
     #[error(
-        "architecture '{0}' is not supported by PolyStrata strata-poly (supported MoE architectures: qwen4exp, qwen35moe, qwen3next, clover_moe, inkling2, inkling2_loop, kolibri1, flint, lfm2moe, laguna, gemma4, glm5next/glm5-next, deepseek4)"
+        "architecture '{0}' is not supported by PolyStrata strata-poly (supported MoE architectures: qwen4exp, qwen35moe, qwen3next, clover_moe, inkling2, inkling2_loop, kolibri1, flint, lfm2moe, laguna, gemma4, glm5next/glm5-next, deepseek4, nemochonk)"
     )]
     UnsupportedArchitecture(String),
     #[error(
@@ -589,6 +589,10 @@ impl ExecutionPlan {
 
         if let Some(res) = self.kv_resident
             && !self.resolved_kv_mode.is_kv_block_cache()
+            && matches!(
+                self.arch_name.to_ascii_lowercase().as_str(),
+                "qwen35moe" | "clover_moe" | "qwen4exp"
+            )
         {
             args.push("--kv-resident".to_string());
             args.push(res.to_string());
@@ -829,13 +833,21 @@ pub fn estimate_polystrata_kv_mib(
     context_size: u32,
     mode: KvCacheMode,
 ) -> (u64, u64) {
-    let effective_kv_layers =
-        if gguf.arch_name.contains("qwen4") || gguf.arch_name.contains("qwen35") {
-            (gguf.layer_count as f64 / 4.0).ceil().max(1.0)
-        } else {
-            gguf.layer_count.max(1) as f64
-        };
-    let head_kv = f64::from(gguf.head_count_kv.max(2));
+    let effective_kv_layers = if let Some(n) = gguf.kv_layer_count.filter(|&n| n > 0) {
+        f64::from(n)
+    } else if gguf.arch_name.eq_ignore_ascii_case("nemochonk") {
+        // NemoChonk-Nano 40 blocks -> 8 full-MQA attention layers (1/5 of blocks).
+        (gguf.layer_count as f64 / 5.0).ceil().max(1.0)
+    } else if gguf.arch_name.contains("qwen4") || gguf.arch_name.contains("qwen35") {
+        (gguf.layer_count as f64 / 4.0).ceil().max(1.0)
+    } else {
+        gguf.layer_count.max(1) as f64
+    };
+    let head_kv = f64::from(if gguf.head_count_kv > 0 {
+        gguf.head_count_kv
+    } else {
+        2
+    });
     let k_dim = f64::from(gguf.key_length.max(64));
     let v_dim = f64::from(gguf.value_length.max(64));
 
@@ -854,8 +866,15 @@ pub fn estimate_polystrata_kv_mib(
         }
         other => {
             let (bk, bv) = other.bytes_per_element();
+            // NemoChonk retains a 128-dim FP16 DSA indexer key cache per attention layer.
+            let indexer_bytes = if gguf.arch_name.eq_ignore_ascii_case("nemochonk") {
+                effective_kv_layers * 128.0 * 2.0 * f64::from(context_size)
+            } else {
+                0.0
+            };
             let bytes =
-                effective_kv_layers * head_kv * (k_dim * bk + v_dim * bv) * f64::from(context_size);
+                effective_kv_layers * head_kv * (k_dim * bk + v_dim * bv) * f64::from(context_size)
+                    + indexer_bytes;
             (((bytes * 1.15) / (1024.0 * 1024.0)).ceil() as u64, 0)
         }
     }
@@ -899,6 +918,20 @@ pub fn plan_execution(
     if let Some(msg) = kv_advisory {
         advisories.push(msg);
     }
+
+    let kv_resident = if profile.kv_resident.is_some()
+        && !matches!(
+            gguf.arch_name.to_ascii_lowercase().as_str(),
+            "qwen35moe" | "clover_moe" | "qwen4exp"
+        ) {
+        advisories.push(format!(
+            "--kv-resident is only supported on qwen35moe/clover_moe/qwen4exp (model is '{}'); ignoring kv_resident.",
+            gguf.arch_name
+        ));
+        None
+    } else {
+        profile.kv_resident
+    };
 
     // Resolve drafting
     let mut resolved_drafting = match profile.drafting {
@@ -1077,7 +1110,7 @@ pub fn plan_execution(
         estimated_gpu_experts,
         context_size: effective_ctx,
         resolved_kv_mode,
-        kv_resident: profile.kv_resident,
+        kv_resident,
         resolved_drafting,
         draft_vocab_file: profile.draft_vocab_file.clone(),
         draft_head_q4: profile.draft_head_q4,
@@ -1168,6 +1201,7 @@ mod tests {
             expert_count: 256,
             active_experts: 8,
             head_count_kv: 2,
+            kv_layer_count: None,
             key_length: 256,
             value_length: 256,
             max_context_length: 262_144,
@@ -1297,5 +1331,65 @@ mod tests {
             plan_execution(&hw, &dense_gemma, &profile),
             Err(PlanError::UnsupportedDenseModel(_))
         ));
+    }
+
+    #[test]
+    fn rtx3070_nemochonk_95b_auto_plan_selects_q8_and_fits_8gb_vram() {
+        let hw = rtx3070_hw();
+        let mib = 1024 * 1024u64;
+        let gguf = MoeTensorMap {
+            primary_path: PathBuf::from("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"),
+            shards: vec![PathBuf::from(
+                "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf",
+            )],
+            arch_name: "nemochonk".to_string(),
+            classification: ModelArchitecture::Moe,
+            layer_count: 40,
+            expert_count: 512,
+            active_experts: 10,
+            head_count_kv: 1,
+            kv_layer_count: Some(8),
+            key_length: 256,
+            value_length: 256,
+            max_context_length: 1_048_576,
+            has_mtp_head: false,
+            total_file_bytes: 25_450 * mib,
+            total_trunk_bytes: 2_900 * mib,
+            total_shared_expert_bytes: 450 * mib,
+            total_routed_expert_bytes: 21_800 * mib,
+            total_ple_bytes: 0,
+            total_mtp_bytes: 0,
+            total_output_embed_bytes: 300 * mib,
+            routed_bytes_per_layer: vec![],
+            layer_bytes_per_layer: vec![],
+            has_mixed_gate_up_types: false,
+            tensors: Vec::new(),
+        };
+
+        let mut profile = ModelProfile::default_for_model(
+            "nemochonk".to_string(),
+            "NemoChonk Nano 95B A7B".to_string(),
+            "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf".to_string(),
+            32_768,
+        );
+        profile.kv_resident = Some(4096);
+        let plan = plan_execution(&hw, &gguf, &profile).unwrap();
+
+        assert_eq!(plan.resolved_kv_mode, KvCacheMode::Q8_0);
+        assert_eq!(plan.kv_resident, None);
+        assert_eq!(plan.resolved_drafting, DraftingMode::Off);
+        assert_eq!(plan.resolved_ram_experts_mib, Some(-1));
+        assert!(plan.vram_breakdown.kv_cache_mib < 500);
+
+        let args = plan.to_engine_args("nemochonk.gguf", None, None);
+        assert!(args.windows(2).any(|w| w == ["--kv", "q8_0"]));
+        assert!(args.contains(&"--vram-pool".to_string()));
+        assert!(args.contains(&"--no-draft".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--ram-experts-mib", "-1"]));
+        assert!(!args.contains(&"--kv-block-cache".to_string()));
+        assert!(!args.contains(&"--ple-direct".to_string()));
+        assert!(!args.contains(&"--ple-mmap".to_string()));
+        assert!(!args.contains(&"--draft-head-q4".to_string()));
+        assert!(!args.contains(&"--kv-resident".to_string()));
     }
 }

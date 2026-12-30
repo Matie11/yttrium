@@ -110,6 +110,7 @@ pub struct HfModelSummary {
 /// Seed queries covering every model family natively supported by PolyStrata (`strata-poly`).
 const POLYSTRATA_BROWSE_SEEDS: &[&str] = &[
     "Qwen4-35B-A3B",
+    "NemoChonk-Nano-95B",
     "Qwen3.6-35B-A3B",
     "Gemma-4-26B",
     "LFM2.5-24B",
@@ -152,6 +153,18 @@ pub fn match_polystrata_family(repo_id: &str, tags: &[String]) -> Option<&'stati
         || hay.contains("qwen4exp")
     {
         return Some("Qwen4 · qwen4exp");
+    }
+    if lower_id.contains("nemochonk")
+        || lower_id.contains("nemo-chonk")
+        || lower_id.contains("nemo_chonk")
+        || lower_id.contains("mistral-5-nano")
+        || lower_id.contains("mistral_5_nano")
+        || hay.contains("nemochonk")
+    {
+        if lower_id.contains("422b") || lower_id.contains("flash") {
+            return Some("NemoChonk · nemochonk");
+        }
+        return Some("NemoChonk 95B · nemochonk");
     }
     if lower_id.contains("qwen3.6")
         || lower_id.contains("qwen3-6")
@@ -1072,5 +1085,25 @@ mod tests {
         assert!(!results.iter().any(|r| r.id.contains("Llama")));
         assert!(!results.iter().any(|r| r.id.contains("E2B")));
         assert!(!results.iter().any(|r| r.id.contains("V4.1")));
+    }
+
+    #[test]
+    fn match_polystrata_family_recognizes_nemochonk_variants() {
+        assert_eq!(
+            match_polystrata_family("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF", &[]),
+            Some("NemoChonk 95B · nemochonk")
+        );
+        assert_eq!(
+            match_polystrata_family("ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF", &[]),
+            Some("NemoChonk 95B · nemochonk")
+        );
+        assert_eq!(
+            match_polystrata_family("antirez/mistral-5-nano-gguf", &[]),
+            Some("NemoChonk 95B · nemochonk")
+        );
+        assert_eq!(
+            match_polystrata_family("ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF", &[]),
+            Some("NemoChonk · nemochonk")
+        );
     }
 }
